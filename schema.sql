@@ -28,3 +28,8 @@ create index if not exists journal_next_date_idx  on public.journal (next_date);
 -- 보안: 이 표는 "백엔드 서버(비밀 키)"로만 읽고 쓸 수 있게 잠금
 -- (정책을 하나도 안 만들면 공개 키로는 아무것도 못 봄)
 alter table public.journal enable row level security;
+
+-- 백엔드 서버(secret 키 = service_role)에만 읽기·쓰기 권한 주기
+-- (최근 Supabase 프로젝트는 표 권한을 자동으로 안 줘서 꼭 필요)
+grant usage on schema public to service_role;
+grant select, insert, update, delete on table public.journal to service_role;
