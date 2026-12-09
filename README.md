@@ -4,14 +4,18 @@
 영업일지 화면(Vercel)  →  이 서버(Render, 파이썬)  →  DB(Supabase)
 ```
 
-- 화면은 **비밀번호**를 같이 보내고, 서버가 맞는지 확인한 뒤에만 DB를 읽고 써.
+- 직원마다 **아이디·비밀번호로 로그인**. 로그인한 사람만 DB를 읽고 써.
+  - 관리자: 전체 일지 보기 + 직원 계정 관리 / 직원: 자기 일지만
+  - 비밀번호는 암호화해서 저장, 5번 틀리면 10분 잠금, 로그인은 7일 유지
+- `APP_PASSWORD`는 **첫 관리자 계정 만들 때 한 번만** 쓰는 설치 비밀번호
 - Supabase 비밀 키는 **이 서버(Render)에만** 넣어. 화면 코드·깃에는 절대 안 들어가.
 
 ## 파일 설명
 | 파일 | 하는 일 |
 |---|---|
 | `app/main.py` | 서버 본체 (목록·추가·수정·삭제) |
-| `schema.sql` | Supabase에 표 만드는 명령 |
+| `schema.sql` | Supabase에 영업일지 표 만드는 명령 |
+| `schema_login.sql` | 로그인용 표(계정·로그인 상태) 만드는 명령 |
 | `requirements.txt` | 서버에 깔 파이썬 도구 목록 |
 | `render.yaml` | Render 자동 설정 (이 폴더가 저장소 맨 위일 때) |
 | `.env.example` | 비밀 값 적는 양식 (진짜 값은 `.env`에, 깃에는 안 올라감) |
@@ -58,15 +62,20 @@ const JOURNAL_API = '';
 ---
 
 ## 주소(API) 목록
-| 방식 | 주소 | 설명 |
+| 방식 | 주소 | 누가 |
 |---|---|---|
-| GET | `/health` | 서버 살아있나 확인 (비밀번호 X) |
-| GET | `/journal?from=2026-12-01&to=2026-12-31` | 목록 (기간은 생략 가능) |
-| POST | `/journal` | 새 일지 |
-| PUT | `/journal/{id}` | 수정 |
-| DELETE | `/journal/{id}` | 삭제 |
+| GET | `/health` | 누구나 (서버 살아있나 확인) |
+| GET | `/auth/status` | 누구나 (첫 관리자 만들어야 하나) |
+| POST | `/auth/setup` | 계정이 하나도 없을 때만 (설치 비밀번호 필요) |
+| POST | `/auth/login` / `/auth/logout` | 로그인 / 로그아웃 |
+| GET | `/auth/me` | 로그인한 사람 |
+| POST | `/auth/password` | 내 비밀번호 바꾸기 |
+| GET·POST | `/users` | 관리자 (직원 목록·추가) |
+| PUT | `/users/{id}` | 관리자 (이름·권한·사용중지·비밀번호 초기화) |
+| GET·POST | `/journal` | 로그인한 사람 (직원은 자기 것만) |
+| PUT·DELETE | `/journal/{id}` | 쓴 본인 또는 관리자 |
 
-`/health` 빼고는 전부 헤더 `X-App-Password: 비밀번호` 필요.
+로그인하면 받는 토큰을 헤더 `Authorization: Bearer 토큰` 으로 보냄.
 
 ## 알아둘 점
 - **Render 무료**: 15분 동안 안 쓰면 잠들어. 다시 열 때 첫 로딩이 **30초~1분** 걸려.
