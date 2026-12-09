@@ -1,0 +1,6 @@
+# 비밀 키가 든 파일 — 절대 깃에 올리지 않기
+.env
+__pycache__/
+*.pyc
+.venv/
+venv/
