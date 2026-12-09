@@ -39,6 +39,28 @@ app.add_middleware(
     allow_headers=["Content-Type", "X-App-Password"],
 )
 
+def db_error(exc: Exception) -> HTTPException:
+    """DB 오류 → 원인을 짧게 알려주는 메시지로 (비밀 키는 안 나감)"""
+    msg = str(getattr(exc, "message", None) or exc)
+    code = str(getattr(exc, "code", "") or "")
+    hint = ""
+    if code == "PGRST205" or ("journal" in msg and "find" in msg):
+        hint = " → Supabase SQL Editor에서 schema.sql을 실행했는지 확인"
+    elif "Invalid API key" in msg or "JWT" in msg or "nvalid" in msg and "key" in msg or code in ("401", "PGRST301"):
+        hint = " → SUPABASE_SERVICE_KEY가 secret 키(sb_secret_...)인지 확인"
+    return HTTPException(500, f"DB 오류: {msg[:200]}{hint}")
+
+
+def run(query) -> list:
+    """DB 요청 실행. 실패하면 이유를 담아 돌려줌"""
+    try:
+        return query.execute().data
+    except HTTPException:
+        raise
+    except Exception as exc:  # noqa: BLE001
+        raise db_error(exc)
+
+
 _db: Optional[Client] = None
 
 
@@ -47,7 +69,10 @@ def db() -> Client:
     if _db is None:
         if not SUPABASE_URL or not SUPABASE_KEY:
             raise HTTPException(500, "서버 설정이 안 됐어요 (SUPABASE_URL / SUPABASE_SERVICE_KEY)")
-        _db = create_client(SUPABASE_URL, SUPABASE_KEY)
+        try:
+            _db = create_client(SUPABASE_URL.strip(), SUPABASE_KEY.strip())
+        except Exception as exc:  # noqa: BLE001
+            raise db_error(exc)
     return _db
 
 
@@ -148,20 +173,20 @@ def list_journal(
         q = q.gte("visit_date", date_from.isoformat())
     if date_to:
         q = q.lte("visit_date", date_to.isoformat())
-    rows = q.order("visit_date", desc=True).order("visit_time", desc=True).limit(5000).execute().data
+    rows = run(q.order("visit_date", desc=True).order("visit_time", desc=True).limit(5000))
     return [to_api(r) for r in rows]
 
 
 @app.post("/journal", status_code=201, dependencies=[Depends(check_password)])
 def create_journal(item: JournalIn):
-    rows = db().table(TABLE).insert(item.to_row()).execute().data
+    rows = run(db().table(TABLE).insert(item.to_row()))
     return to_api(rows[0])
 
 
 @app.put("/journal/{item_id}", dependencies=[Depends(check_password)])
 def update_journal(item_id: UUID, item: JournalIn):
     row = item.to_row() | {"updated_at": datetime.now(timezone.utc).isoformat()}
-    rows = db().table(TABLE).update(row).eq("id", str(item_id)).execute().data
+    rows = run(db().table(TABLE).update(row).eq("id", str(item_id)))
     if not rows:
         raise HTTPException(404, "그 기록을 못 찾았어요")
     return to_api(rows[0])
@@ -169,7 +194,7 @@ def update_journal(item_id: UUID, item: JournalIn):
 
 @app.delete("/journal/{item_id}", status_code=204, dependencies=[Depends(check_password)])
 def delete_journal(item_id: UUID):
-    rows = db().table(TABLE).delete().eq("id", str(item_id)).execute().data
+    rows = run(db().table(TABLE).delete().eq("id", str(item_id)))
     if not rows:
         raise HTTPException(404, "그 기록을 못 찾았어요")
     return Response(status_code=204)
